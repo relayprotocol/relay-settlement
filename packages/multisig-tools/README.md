@@ -17,8 +17,9 @@ yarn workspace @relay-settlement/multisig-tools build
 
 - `DEPLOYER_PRIVATE_KEY` — 0x-prefixed deployer/proposer private key. `PRIVATE_KEY` honoured as a fallback.
 - `SAFE_API_KEY` — required for any subcommand that talks to the Safe transaction service (`submit`, `check-hashes`, `decode-multicall`).
-- `RELAY_API_KEY` — optional Relay API key sent as `x-api-key` on funding quote and
-  bridge-status requests when `multisig:execute` bridges gas funds via Relay.
+- `RELAY_API_KEY` — Relay API key sent as `x-api-key` to `POST /quote/v3` and
+  `GET /requests/v3`. Required when `multisig:execute` bridges gas funds via Relay,
+  and by the scripts that resolve deposits by request id.
 - `RPC_URL` — overrides the canonical RPC resolved from `@relay-protocol/settlement-networks`.
 - `RPC_OVERRIDES` — comma-separated `fromUrl=toUrl` pairs that override transaction
   manifest RPCs at load time. Each replacement must serve the same chain. For
@@ -223,9 +224,8 @@ deposit chain. Requests credited to the same account are combined into one
 transfer, capped at their combined deposits. EVM, Solana and Tron deposits are supported, one VM per run.
 `--expected-total` fails the run unless the planned transfers add up to the
 approved total,
-and `--dry-run` prints the plan without writing a manifest. Set
-`RELAY_API_KEY` to read `GET /requests/v3`. Without it, the deprecated public
-v2 endpoint is used. Follow
+and `--dry-run` prints the plan without writing a manifest. It reads
+`GET /requests/v3`, so `RELAY_API_KEY` is required. Follow
 [`docs/fund-recovery-runbook.md`](../../docs/fund-recovery-runbook.md) for
 the approvals required before submitting:
 

@@ -11,6 +11,7 @@
 // Env:
 //   ORACLE_API_URL        oracle base url (e.g. the prod oracle service)
 //   ORACLE_API_KEY        optional x-api-key for the oracle
+//   RELAY_API_KEY         Relay API key for GET /requests/v3
 //   DEPLOYER_PRIVATE_KEY  key broadcasting on the relay chain (needs gas and
 //                         relay-chain send permission)
 import {
@@ -28,6 +29,7 @@ import {
   RELAY_CHAIN_HUB_ADDRESS,
   RELAY_CHAIN_GAS_CONFIG,
 } from "./helpers/chains"
+import { RELAY_REQUESTS_URL, relayApiHeaders } from "./helpers/relayApi"
 
 // Prod oracle V2 and its multisig (EIP-1271 validator for aggregated
 // signatures), per the oracle service's hub.mainnets.prod.json.
@@ -46,8 +48,6 @@ const REQUEST_IDS = [
   "0xffb855bcc866a5abb048e28301cdd63e4b7ab6efedbfe2e81e0921cbb6ceb97e",
   "0xf1e3a1ac4346bde924128a7b26d81e7d2b58be69a30b413966ba7f369aa6e465",
 ]
-
-const RELAY_API_URL = "https://api.relay.link/requests/v2"
 
 const oracleAbi = [
   {
@@ -89,7 +89,9 @@ type OracleExecution = {
 }
 
 const fetchDepositTx = async (requestId: string) => {
-  const res = await fetch(`${RELAY_API_URL}?id=${requestId}`)
+  const res = await fetch(`${RELAY_REQUESTS_URL}?id=${requestId}`, {
+    headers: relayApiHeaders(),
+  })
   if (!res.ok) {
     throw new Error(
       `Relay API request failed for ${requestId}: ${res.status} ${await res.text()}`

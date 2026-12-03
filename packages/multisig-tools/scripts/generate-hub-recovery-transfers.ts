@@ -197,8 +197,6 @@ export type RecoveryDependencies = {
   // RelayAllocator.payloadBuilders: an owner withdrawal reverts unless a
   // builder is registered for the chain-id string and depository.
   payloadBuilderOf: (_chainIdString: string, _depository: Hex) => Promise<Hex>
-  // v3 requires an API key; v2 is public but retires on 2026-11-24.
-  requestsApiVersion?: "v2" | "v3"
   log?: (_message: string) => void
 }
 
@@ -425,11 +423,7 @@ type RelayRequestsResponse = {
       }
     }
     data?: {
-      // v2 names the hash `hash`, v3 `txHash`.
-      inTxs?: { hash?: string; txHash?: string; timestamp?: number }[]
-      // v2 only.
-      metadata?: { currencyIn?: { currency?: ApiCurrency } }
-      // v3 only.
+      inTxs?: { txHash?: string; timestamp?: number }[]
       route?: {
         actual?: { origin?: { inputCurrency?: { currency?: ApiCurrency } } }
         quoted?: { origin?: { inputCurrency?: { currency?: ApiCurrency } } }
@@ -466,16 +460,12 @@ const fetchProtocolChainIds = async (
 
 const fetchDeposit = async (
   requestId: string,
-  deps: Pick<
-    RecoveryDependencies,
-    "fetchJson" | "evmOriginClientFor" | "requestsApiVersion"
-  >,
+  deps: Pick<RecoveryDependencies, "fetchJson" | "evmOriginClientFor">,
   protocolChainIds: Map<number, string>,
   apiUrl: string
 ): Promise<RecoveryDeposit> => {
-  const version = deps.requestsApiVersion ?? "v2"
   const body = (await deps.fetchJson(
-    `${apiUrl}/requests/${version}?id=${encodeURIComponent(requestId)}`
+    `${apiUrl}/requests/v3?id=${encodeURIComponent(requestId)}`
   )) as RelayRequestsResponse
   const request = body.requests?.[0]
   const origin = request?.protocol?.deposit?.origin
@@ -498,7 +488,6 @@ const fetchDeposit = async (
   }
 
   const apiCurrency =
-    request.data?.metadata?.currencyIn?.currency ??
     request.data?.route?.actual?.origin?.inputCurrency?.currency ??
     request.data?.route?.quoted?.origin?.inputCurrency?.currency
   // Decimals only affect displayed amounts. The input currency is the
@@ -511,7 +500,7 @@ const fetchDeposit = async (
       : undefined
   const apiDecimals = matchingApiCurrency?.decimals
   const apiTimestamp = request.data?.inTxs?.find((tx) =>
-    sameTransactionId(tx.txHash ?? tx.hash ?? "", origin.transactionId)
+    sameTransactionId(tx.txHash ?? "", origin.transactionId)
   )?.timestamp
 
   let timestamp: bigint
@@ -1058,9 +1047,7 @@ async function main() {
 
   const apiKey = process.env.RELAY_API_KEY
   if (!apiKey) {
-    console.warn(
-      "RELAY_API_KEY is not set: using the deprecated public /requests/v2 (retired on 2026-11-24)"
-    )
+    throw new Error("RELAY_API_KEY is required to read GET /requests/v3")
   }
 
   const signerAddress = (await getSignerAddress()) as Hex
@@ -1087,10 +1074,10 @@ async function main() {
         }) as unknown as EvmOriginClient
       },
       fetchJson: async (url) => {
-        // v2 is rate limited without a Retry-After header: back off a few times.
+        // Rate limits come without a Retry-After header: back off a few times.
         for (let attempt = 0; ; attempt++) {
           const res = await fetch(url, {
-            headers: apiKey ? { "x-api-key": apiKey } : undefined,
+            headers: { "x-api-key": apiKey },
             signal: AbortSignal.timeout(API_TIMEOUT_MS),
           })
           if (res.status === 429 && attempt < 4) {
@@ -1117,7 +1104,6 @@ async function main() {
           args: [chainIdString, depository],
           functionName: "payloadBuilders",
         })) as Hex,
-      requestsApiVersion: apiKey ? "v3" : "v2",
       signerAddress,
     }
   )

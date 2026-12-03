@@ -164,7 +164,6 @@ const setup = (options: {
       async (chainIdString: string) =>
         (options.payloadBuilder?.(chainIdString) ?? BUILDER) as `0x${string}`
     ),
-    requestsApiVersion: "v3",
     signerAddress: SIGNER,
   }
   return { deps, evmOriginClient, hubClient }

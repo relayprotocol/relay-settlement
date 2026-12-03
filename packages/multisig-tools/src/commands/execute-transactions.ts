@@ -10,7 +10,6 @@ import {
   createWalletClient,
   encodeFunctionData,
   erc20Abi,
-  formatEther,
   formatUnits,
   http,
   keccak256,
@@ -198,12 +197,15 @@ async function ensureFunding(
     `🌉 Using Relay to bridge from ${sourceChainConfig.name} to ${destinationChainName}`
   )
 
-  const relayHeaders: Record<string, string> = {}
-  if (process.env.RELAY_API_KEY) {
-    relayHeaders["x-api-key"] = process.env.RELAY_API_KEY
+  const relayApiKey = process.env.RELAY_API_KEY
+  if (!relayApiKey) {
+    throw new Error(
+      "RELAY_API_KEY is required to bridge funds via Relay (/quote/v3 and /requests/v3 need an API key)"
+    )
   }
+  const relayHeaders = { "x-api-key": relayApiKey }
 
-  const quoteResponse = await fetch("https://api.relay.link/quote", {
+  const quoteResponse = await fetch("https://api.relay.link/quote/v3", {
     body: JSON.stringify({
       amount: amountToBridge.toString(),
       destinationChainId,
@@ -229,19 +231,14 @@ async function ensureFunding(
 
   const quote = (await quoteResponse.json()) as any
 
-  if (
-    !quote.steps ||
-    !quote.steps[0] ||
-    !quote.steps[0].items ||
-    !quote.steps[0].items[0]
-  ) {
+  if (quote.steps?.length !== 1 || quote.steps[0].kind !== "transaction") {
     console.error("Unexpected quote structure:", JSON.stringify(quote, null, 2))
     throw new Error("Invalid quote response from Relay API")
   }
 
-  const totalFees =
-    quote.fees?.relayer?.amount || quote.details?.totalFees?.amount || "0"
-  console.log(`   Bridge quote received (fees: ${formatEther(totalFees)})`)
+  console.log(
+    `   Bridge quote ${quote.requestId} received (fees: execution ${quote.fees.execution.amountFormatted}, platform ${quote.fees.platform.amountFormatted} ${quote.fees.currency.symbol})`
+  )
 
   const sourceWalletClient = createWalletClient({
     account: deployerAccount,
@@ -261,11 +258,11 @@ async function ensureFunding(
     transport: http(sourceChainConfig.rpc[0]),
   })
 
-  const txData = quote.steps[0].items[0].data
+  const txData = quote.steps[0].data
   if (!txData || !txData.to || !txData.data) {
     console.error(
       "Invalid transaction data:",
-      JSON.stringify(quote.steps[0].items[0], null, 2)
+      JSON.stringify(quote.steps[0], null, 2)
     )
     throw new Error("Invalid transaction data in quote response")
   }
@@ -334,37 +331,30 @@ async function ensureFunding(
         )
       }
 
+      let request: any
       try {
         const statusResponse = await fetch(
-          `https://api.relay.link/requests/status?hash=${bridgeHash}`,
+          `https://api.relay.link/requests/v3?id=${quote.requestId}&includePendingRequests=true`,
           { headers: relayHeaders }
         )
         if (statusResponse.ok) {
-          const status = (await statusResponse.json()) as any
-          if (status.status === "refunded" || status.status === "failed") {
-            throw new Error(
-              `Bridge was ${status.status}. Reason: ${status.inTxs?.[0]?.statusReason || "Unknown"}`
-            )
-          }
-          console.log(
-            `   Still waiting... (${attempts * 5}s elapsed) - Balance: ${formatBalance(newBalance)} ${currency.symbol}, Status: ${status.status || "unknown"}`
-          )
+          request = ((await statusResponse.json()) as any).requests?.[0]
         } else {
           console.log(
-            `   Still waiting... (${attempts * 5}s elapsed) - Balance: ${formatBalance(newBalance)} ${currency.symbol}`
+            `   Bridge status lookup failed: ${statusResponse.status} ${await statusResponse.text()}`
           )
         }
       } catch (error: any) {
-        if (
-          error.message?.includes("refunded") ||
-          error.message?.includes("failed")
-        ) {
-          throw error
-        }
-        console.log(
-          `   Still waiting... (${attempts * 5}s elapsed) - Balance: ${formatBalance(newBalance)} ${currency.symbol}`
+        console.log(`   Bridge status lookup failed: ${error.message}`)
+      }
+      if (request?.status === "refund" || request?.status === "failure") {
+        throw new Error(
+          `Bridge ${quote.requestId} ended in ${request.status}. Reason: ${request.data?.failReason ?? "Unknown"}`
         )
       }
+      console.log(
+        `   Still waiting... (${attempts * 5}s elapsed) - Balance: ${formatBalance(newBalance)} ${currency.symbol}, Status: ${request?.status ?? "unknown"}`
+      )
     }
 
     attempts++

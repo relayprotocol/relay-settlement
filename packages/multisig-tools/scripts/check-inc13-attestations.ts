@@ -27,6 +27,7 @@ import {
   RELAY_CHAIN_HUB_ADDRESS,
 } from "./helpers/chains"
 import { getLegacyOrderAddress } from "./helpers/legacyOrderAddress"
+import { RELAY_REQUESTS_URL, relayApiHeaders } from "./helpers/relayApi"
 
 // Prod oracles. The deposits predate the V2 migration (July 2026), so the
 // legacy V1 oracle is checked directly alongside V2 — whose isExecuted()
@@ -47,8 +48,6 @@ const REQUEST_IDS = [
   "0xf1e3a1ac4346bde924128a7b26d81e7d2b58be69a30b413966ba7f369aa6e465",
 ]
 
-const RELAY_API_URL = "https://api.relay.link/requests/v2"
-
 const oracleAbi = [
   {
     inputs: [{ name: "idempotencyKey", type: "bytes32" }],
@@ -64,7 +63,9 @@ const getDeterministicId = (...values: string[]) =>
   `0x${createHash("sha256").update(values.join(":").toLowerCase()).digest("hex")}` as `0x${string}`
 
 const fetchDeposit = async (requestId: string) => {
-  const res = await fetch(`${RELAY_API_URL}?id=${requestId}`)
+  const res = await fetch(`${RELAY_REQUESTS_URL}?id=${requestId}`, {
+    headers: relayApiHeaders(),
+  })
   if (!res.ok) {
     throw new Error(
       `Relay API request failed for ${requestId}: ${res.status} ${await res.text()}`

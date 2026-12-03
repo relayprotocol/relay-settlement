@@ -5,7 +5,7 @@
 //
 // The deposits were credited to per-order addresses on the hub before the
 // fills were blocked by wallet screening (INC-13). Each request id is
-// resolved through the public Relay API, the deposit's block timestamp is
+// resolved through the Relay API, the deposit's block timestamp is
 // read from the origin chain (the API's inTxs timestamp is an indexing time,
 // not the block time the order-address derivation hashes), the candidate
 // order addresses are derived, and the one actually holding the hub balance
@@ -41,6 +41,7 @@ import {
 } from "./helpers/chains"
 import { getLegacyOrderAddress } from "./helpers/legacyOrderAddress"
 import { getManifestPath, stringifyJsonWithBigInt } from "./helpers/manifest"
+import { RELAY_REQUESTS_URL, relayApiHeaders } from "./helpers/relayApi"
 
 // Recovery Safe the funds are transferred to (deployed on Arbitrum, the
 // chain the deposits originated from).
@@ -56,8 +57,6 @@ const REQUEST_IDS = [
   "0xffb855bcc866a5abb048e28301cdd63e4b7ab6efedbfe2e81e0921cbb6ceb97e",
   "0xf1e3a1ac4346bde924128a7b26d81e7d2b58be69a30b413966ba7f369aa6e465",
 ]
-
-const RELAY_API_URL = "https://api.relay.link/requests/v2"
 
 const TRANSFER_EVENT = parseAbiItem(
   "event Transfer(address caller, address indexed from, address indexed to, uint256 indexed id, uint256 amount)"
@@ -83,7 +82,9 @@ type Deposit = {
 }
 
 const fetchDeposit = async (requestId: string): Promise<Deposit> => {
-  const res = await fetch(`${RELAY_API_URL}?id=${requestId}`)
+  const res = await fetch(`${RELAY_REQUESTS_URL}?id=${requestId}`, {
+    headers: relayApiHeaders(),
+  })
   if (!res.ok) {
     throw new Error(
       `Relay API request failed for ${requestId}: ${res.status} ${await res.text()}`
@@ -105,7 +106,7 @@ const fetchDeposit = async (requestId: string): Promise<Deposit> => {
         }
       }
       data?: {
-        inTxs?: { hash?: `0x${string}`; timestamp?: number }[]
+        inTxs?: { txHash?: `0x${string}`; timestamp?: number }[]
       }
     }[]
   }
@@ -133,7 +134,7 @@ const fetchDeposit = async (requestId: string): Promise<Deposit> => {
   })
 
   const indexedTimestamp = request.data?.inTxs?.find(
-    (tx) => tx.hash?.toLowerCase() === origin.transactionId.toLowerCase()
+    (tx) => tx.txHash?.toLowerCase() === origin.transactionId.toLowerCase()
   )?.timestamp
   if (indexedTimestamp && BigInt(indexedTimestamp) !== block.timestamp) {
     console.log(
